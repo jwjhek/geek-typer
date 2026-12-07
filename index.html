@@ -20,6 +20,7 @@
   textarea{width:100%;height:240px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;background:#0b0f16;color:#e8edf5;border:1px solid #33405a;border-radius:10px;padding:10px}
   label{display:flex;align-items:center;justify-content:space-between;margin:10px 0;gap:10px}
   input[type=number]{width:110px;font-size:18px;padding:8px;border-radius:8px;border:1px solid #33405a;background:#0b0f16;color:#fff;text-align:right}
+  select{font-size:16px;padding:8px;border-radius:8px;border:1px solid #33405a;background:#0b0f16;color:#fff}
   input[type=checkbox]{width:28px;height:28px}
   .status{font-size:18px;font-weight:700}
   .ok{color:#5fe08f}.warn{color:#ffcf5a}.err{color:#ff7b7b}
@@ -55,7 +56,9 @@
     <label>엔터 뒤 대기(ms)<input id="ldelay" type="number" min="0" max="10000" value="80"></label>
     <label>시작 전 대기(ms)<input id="sdelay" type="number" min="0" max="60000" value="3000"></label>
     <label>줄 앞 공백·탭 제거<input id="strip" type="checkbox" checked></label>
-    <label>한글 등 건너뛰기<input id="skip" type="checkbox" checked></label>
+    <label>한글 건너뛰기 (해제하면 한글도 입력)<input id="skip" type="checkbox" checked></label>
+    <label>한/영 키<select id="hkey"><option value="1">한/영 키 (기본)</option><option value="2">오른쪽 Alt</option><option value="3">Shift+Space</option></select></label>
+    <small>한글 입력 시: PC는 영문 상태에서 시작하세요. 한글 아닌 기타 문자는 ? 로 입력됩니다.</small>
   </div>
 
   <div class="card">
@@ -93,9 +96,9 @@ function crc32(b){var c=0xFFFFFFFF;for(var i=0;i<b.length;i++)c=crcT[(c^b[i])&25
 
 function loadSet(){try{var s=JSON.parse(localStorage.getItem('geekSet')||'{}');
  if(s.d!=null)$('delay').value=s.d; if(s.l!=null)$('ldelay').value=s.l; if(s.s!=null)$('sdelay').value=s.s;
- if(s.st!=null)$('strip').checked=!!s.st; if(s.sk!=null)$('skip').checked=!!s.sk;}catch(e){}}
-function saveSet(){try{localStorage.setItem('geekSet',JSON.stringify({d:+$('delay').value,l:+$('ldelay').value,s:+$('sdelay').value,st:$('strip').checked?1:0,sk:$('skip').checked?1:0}))}catch(e){}}
-['delay','ldelay','sdelay','strip','skip'].forEach(function(i){$(i).addEventListener('change',function(){saveSet();info()})});
+ if(s.st!=null)$('strip').checked=!!s.st; if(s.sk!=null)$('skip').checked=!!s.sk; if(s.hk!=null)$('hkey').value=String(s.hk);}catch(e){}}
+function saveSet(){try{localStorage.setItem('geekSet',JSON.stringify({d:+$('delay').value,l:+$('ldelay').value,s:+$('sdelay').value,st:$('strip').checked?1:0,sk:$('skip').checked?1:0,hk:+$('hkey').value}))}catch(e){}}
+['delay','ldelay','sdelay','strip','skip','hkey'].forEach(function(i){$(i).addEventListener('change',function(){saveSet();info()})});
 
 function info(){
   var t=$('txt').value, b=enc.encode(t), na=0;
@@ -104,7 +107,7 @@ function info(){
   var ms=chars*(+$('delay').value+6)+lines*(+$('ldelay').value);
   var sec=Math.round(ms/1000);
   var s=b.length+' 바이트, '+lines+'줄';
-  if(na) s+=' · 한글 등 비ASCII '+na+'바이트('+($('skip').checked?'건너뜀':'? 로 대체')+')';
+  if(na) s+=' · 한글 등 비ASCII '+na+'바이트('+($('skip').checked?'건너뜀':'한글 입력, 기타는 ?')+')';
   if(cap) s+=' · 보드 용량 '+cap+'바이트';
   $('info').textContent=s;
   $('eta').textContent='예상 입력 시간: 약 '+(sec>=60?Math.floor(sec/60)+'분 '+(sec%60)+'초':sec+'초');
@@ -163,7 +166,7 @@ $('btnSend').onclick=async function(){
   try{
     saveSet();
     await write(PFX+'CLEAR');
-    await write(PFX+'SET delay_ms='+(+$('delay').value)+',line_delay_ms='+(+$('ldelay').value)+',start_delay_ms='+(+$('sdelay').value)+',strip_indent='+($('strip').checked?1:0)+',skip_non_ascii='+($('skip').checked?1:0));
+    await write(PFX+'SET delay_ms='+(+$('delay').value)+',line_delay_ms='+(+$('ldelay').value)+',start_delay_ms='+(+$('sdelay').value)+',strip_indent='+($('strip').checked?1:0)+',skip_non_ascii='+($('skip').checked?1:0)+',hangul_key='+(+$('hkey').value));
     for(var i=0;i<b.length;i+=CH){
       if(!dev.gatt.connected) throw new Error('연결이 끊겼습니다');
       await write(b.slice(i,i+CH));
