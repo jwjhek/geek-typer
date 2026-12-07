@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GEEK-TYPER</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Noto Sans KR",Roboto,sans-serif;background:#10141c;color:#e8edf5;font-size:17px}
+  .wrap{max-width:640px;margin:0 auto;padding:14px}
+  h1{font-size:20px;margin:6px 0 12px}
+  .card{background:#1a2130;border-radius:14px;padding:14px;margin-bottom:12px}
+  button{width:100%;font-size:20px;font-weight:700;padding:18px 10px;border:0;border-radius:14px;color:#fff;background:#2f6fed;margin:6px 0}
+  button:disabled{opacity:.4}
+  button.go{background:#1f9d55}
+  button.stop{background:#d64545}
+  button.sub{background:#3a4458;font-size:16px;padding:12px}
+  textarea{width:100%;height:240px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;background:#0b0f16;color:#e8edf5;border:1px solid #33405a;border-radius:10px;padding:10px}
+  label{display:flex;align-items:center;justify-content:space-between;margin:10px 0;gap:10px}
+  input[type=number]{width:110px;font-size:18px;padding:8px;border-radius:8px;border:1px solid #33405a;background:#0b0f16;color:#fff;text-align:right}
+  input[type=checkbox]{width:28px;height:28px}
+  .status{font-size:18px;font-weight:700}
+  .ok{color:#5fe08f}.warn{color:#ffcf5a}.err{color:#ff7b7b}
+  .bar{height:16px;background:#0b0f16;border-radius:8px;overflow:hidden;margin-top:8px}
+  .bar>div{height:100%;width:0;background:#2f6fed;transition:width .2s}
+  small{color:#9fb0cc}
+  pre{white-space:pre-wrap;font-size:13px;color:#9fb0cc;margin:8px 0 0;max-height:140px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GEEK-TYPER 입력기</h1>
+
+  <div class="card">
+    <div id="conn" class="status warn">연결 안 됨</div>
+    <button id="btnConnect">① 보드 연결</button>
+    <button id="btnDisc" class="sub" disabled>연결 끊기</button>
+    <small id="unsup"></small>
+  </div>
+
+  <div class="card">
+    <b>치고 싶은 텍스트</b>
+    <textarea id="txt" placeholder="여기에 코드를 붙여넣으세요" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <div><small id="info">0 바이트</small></div>
+    <button id="btnFile" class="sub">txt 파일 열기</button>
+    <input id="file" type="file" accept=".txt,.java,.js,.xml,.sql,.json,.html,.css,.md,text/*" style="display:none">
+    <button id="btnClear" class="sub">텍스트 지우기</button>
+  </div>
+
+  <div class="card">
+    <b>설정</b> <small>(이 폰에 저장됨)</small>
+    <label>글자당 대기(ms)<input id="delay" type="number" min="0" max="1000" value="15"></label>
+    <label>엔터 뒤 대기(ms)<input id="ldelay" type="number" min="0" max="10000" value="80"></label>
+    <label>시작 전 대기(ms)<input id="sdelay" type="number" min="0" max="60000" value="3000"></label>
+    <label>줄 앞 공백·탭 제거<input id="strip" type="checkbox" checked></label>
+    <label>한글 등 건너뛰기<input id="skip" type="checkbox" checked></label>
+  </div>
+
+  <div class="card">
+    <button id="btnSend" class="go" disabled>② 전송하고 치기</button>
+    <button id="btnStop" class="stop" disabled>정지</button>
+    <div id="state" class="status">대기</div>
+    <div class="bar"><div id="bar"></div></div>
+    <small id="eta"></small>
+    <pre id="log"></pre>
+  </div>
+
+  <div class="card"><small>
+    사용법: 보드를 회사 PC에 꽂기 → ① 연결 → 텍스트 붙여넣기 → ② 전송하고 치기 → 카운트다운 동안 PC 에디터 입력창 클릭.
+    입력 중에는 보드의 BOOT 버튼이나 '정지'로 멈출 수 있습니다. 전송이 끝난 뒤에는 폰 연결이 끊겨도 보드가 계속 칩니다.
+    에디터의 괄호·따옴표 자동 닫기와 자동완성은 꺼 두세요. 이 페이지는 외부 통신을 하지 않으며 텍스트는 블루투스로 보드에만 갑니다.
+  </small></div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e', RXU='6e400002-b5a3-f393-e0a9-e50e24dcca9e', TXU='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+var CH=180, PFX='##GEEK#';
+var $=function(i){return document.getElementById(i)};
+var dev=null, rx=null, tx=null, sending=false, cap=0, wake=null, typingTotal=0;
+var enc=new TextEncoder(), dec=new TextDecoder();
+
+function log(m){var p=$('log');p.textContent=(new Date().toLocaleTimeString()+' '+m+'\n'+p.textContent).slice(0,3000)}
+function setState(t,c){var s=$('state');s.textContent=t;s.className='status '+(c||'')}
+function setConn(t,c){var s=$('conn');s.textContent=t;s.className='status '+(c||'')}
+function bar(p){$('bar').style.width=Math.max(0,Math.min(100,p))+'%'}
+
+var crcT=(function(){var t=[],c,n,k;for(n=0;n<256;n++){c=n;for(k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0}return t})();
+function crc32(b){var c=0xFFFFFFFF;for(var i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return((c^0xFFFFFFFF)>>>0)}
+
+function loadSet(){try{var s=JSON.parse(localStorage.getItem('geekSet')||'{}');
+ if(s.d!=null)$('delay').value=s.d; if(s.l!=null)$('ldelay').value=s.l; if(s.s!=null)$('sdelay').value=s.s;
+ if(s.st!=null)$('strip').checked=!!s.st; if(s.sk!=null)$('skip').checked=!!s.sk;}catch(e){}}
+function saveSet(){try{localStorage.setItem('geekSet',JSON.stringify({d:+$('delay').value,l:+$('ldelay').value,s:+$('sdelay').value,st:$('strip').checked?1:0,sk:$('skip').checked?1:0}))}catch(e){}}
+['delay','ldelay','sdelay','strip','skip'].forEach(function(i){$(i).addEventListener('change',function(){saveSet();info()})});
+
+function info(){
+  var t=$('txt').value, b=enc.encode(t), na=0;
+  for(var i=0;i<b.length;i++) if(b[i]>=0x80) na++;
+  var lines=t.split('\n').length, chars=b.length-na;
+  var ms=chars*(+$('delay').value+6)+lines*(+$('ldelay').value);
+  var sec=Math.round(ms/1000);
+  var s=b.length+' 바이트, '+lines+'줄';
+  if(na) s+=' · 한글 등 비ASCII '+na+'바이트('+($('skip').checked?'건너뜀':'? 로 대체')+')';
+  if(cap) s+=' · 보드 용량 '+cap+'바이트';
+  $('info').textContent=s;
+  $('eta').textContent='예상 입력 시간: 약 '+(sec>=60?Math.floor(sec/60)+'분 '+(sec%60)+'초':sec+'초');
+  $('btnSend').disabled=!(dev&&dev.gatt.connected&&!sending&&b.length>0);
+  return b;
+}
+$('txt').addEventListener('input',info);
+$('btnClear').onclick=function(){$('txt').value='';info()};
+$('btnFile').onclick=function(){$('file').click()};
+$('file').onchange=function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(){$('txt').value=r.result;info()};r.readAsText(f,'utf-8')};
+
+if(!navigator.bluetooth){$('unsup').textContent='이 브라우저는 Web Bluetooth를 지원하지 않습니다. 안드로이드 Chrome에서 https 주소로 여세요.';$('btnConnect').disabled=true}
+else if(!window.isSecureContext){$('unsup').textContent='https(보안 연결)로 열어야 블루투스를 쓸 수 있습니다.'}
+
+async function write(str){
+  var b=(typeof str==='string')?enc.encode(str):str;
+  if(rx.writeValueWithResponse) await rx.writeValueWithResponse(b); else await rx.writeValue(b);
+}
+function onNotify(ev){
+  var s=dec.decode(ev.target.value).trim(), p=s.split(','), k=p[0];
+  if(k==='I'){cap=+p[2]||0; if(!sending){setState('대기 (보드 버퍼 '+(+p[1])+'/'+cap+')','ok')} info()}
+  else if(k==='R'){}
+  else if(k==='W'){setState('시작까지 '+p[1]+'초 — PC 입력창을 클릭하세요','warn');bar(0)}
+  else if(k==='T'){var pos=+p[1],tot=+p[2];typingTotal=tot;setState('입력 중 '+pos+' / '+tot,'warn');bar(tot?pos*100/tot:0)}
+  else if(k==='D'){setState('완료','ok');bar(100);endSend()}
+  else if(k==='X'){setState('정지됨 ('+(+p[1])+'바이트 지점)','err');endSend()}
+  else if(k==='E'){var m={FULL:'보드 버퍼가 가득 찼습니다. 텍스트를 나눠서 보내세요',BUSY:'보드가 입력 중입니다',EMPTY:'보낸 텍스트가 없습니다',CRC:'전송 중 데이터가 어긋났습니다. 다시 보내세요',MEM:'보드 메모리 부족',NOSD:'SD 카드를 읽지 못했습니다'};
+    setState(m[p[1]]||('오류 '+p[1]),'err');log('보드 오류: '+p[1]);if(p[1]!=='FULL')endSend()}
+  log('← '+s);
+}
+function endSend(){sending=false;$('btnStop').disabled=!(dev&&dev.gatt.connected&&false);releaseWake();info()}
+function releaseWake(){try{if(wake){wake.release();wake=null}}catch(e){}}
+
+$('btnConnect').onclick=async function(){
+  try{
+    setConn('연결 중…','warn');
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[NUS]},{namePrefix:'GEEK-TYPER'}],optionalServices:[NUS]});
+    dev.addEventListener('gattserverdisconnected',function(){setConn('연결 끊김','warn');$('btnDisc').disabled=true;$('btnStop').disabled=true;$('btnSend').disabled=true;releaseWake();log('연결 끊김')});
+    var srv=await dev.gatt.connect(), svc=await srv.getPrimaryService(NUS);
+    rx=await svc.getCharacteristic(RXU); tx=await svc.getCharacteristic(TXU);
+    tx.addEventListener('characteristicvaluechanged',onNotify);
+    await tx.startNotifications();
+    setConn('연결됨: '+(dev.name||'GEEK-TYPER'),'ok'); $('btnDisc').disabled=false; $('btnStop').disabled=false;
+    await write(PFX+'STATUS');
+    info();
+  }catch(e){setConn('연결 실패: '+(e&&e.message?e.message:e),'err');log('연결 실패 '+e)}
+};
+$('btnDisc').onclick=function(){if(dev&&dev.gatt.connected)dev.gatt.disconnect()};
+
+$('btnSend').onclick=async function(){
+  var b=info();
+  if(!b.length||!dev||!dev.gatt.connected||sending)return;
+  if(cap&&b.length>cap){setState('텍스트가 보드 용량('+cap+'바이트)보다 큽니다. 나눠서 보내세요','err');return}
+  sending=true;$('btnSend').disabled=true;$('btnStop').disabled=false;bar(0);
+  try{ if(navigator.wakeLock) wake=await navigator.wakeLock.request('screen'); }catch(e){}
+  try{
+    saveSet();
+    await write(PFX+'CLEAR');
+    await write(PFX+'SET delay_ms='+(+$('delay').value)+',line_delay_ms='+(+$('ldelay').value)+',start_delay_ms='+(+$('sdelay').value)+',strip_indent='+($('strip').checked?1:0)+',skip_non_ascii='+($('skip').checked?1:0));
+    for(var i=0;i<b.length;i+=CH){
+      if(!dev.gatt.connected) throw new Error('연결이 끊겼습니다');
+      await write(b.slice(i,i+CH));
+      setState('보드로 전송 중 '+Math.min(i+CH,b.length)+' / '+b.length,'warn');
+      bar(Math.min(i+CH,b.length)*100/b.length);
+    }
+    await write(PFX+'START len='+b.length+' crc='+crc32(b).toString(16));
+    setState('전송 완료. 곧 입력을 시작합니다','warn');
+    log('전송 '+b.length+'바이트 crc='+crc32(b).toString(16));
+  }catch(e){setState('전송 실패: '+(e&&e.message?e.message:e),'err');log('전송 실패 '+e);endSend()}
+};
+$('btnStop').onclick=async function(){try{await write(PFX+'STOP')}catch(e){log('정지 실패 '+e)}};
+
+loadSet();info();
+})();
+</script>
+</body>
+</html>
