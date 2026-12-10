@@ -158,7 +158,7 @@ $('btnConnect').onclick=async function(){
 $('btnDisc').onclick=function(){if(dev&&dev.gatt.connected)dev.gatt.disconnect()};
 
 $('btnSend').onclick=async function(){
-  var b=info();
+  var b=enc.encode($('txt').value.replace(/[\u2018\u2019\u201A\u201B\u2032]/g,"'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g,'"'));
   if(!b.length||!dev||!dev.gatt.connected||sending)return;
   if(cap&&b.length>cap){setState('텍스트가 보드 용량('+cap+'바이트)보다 큽니다. 나눠서 보내세요','err');return}
   sending=true;$('btnSend').disabled=true;$('btnStop').disabled=false;bar(0);
