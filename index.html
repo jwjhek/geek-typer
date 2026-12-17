@@ -28,6 +28,11 @@
   .bar>div{height:100%;width:0;background:#2f6fed;transition:width .2s}
   small{color:#9fb0cc}
   pre{white-space:pre-wrap;font-size:13px;color:#9fb0cc;margin:8px 0 0;max-height:140px;overflow:auto}
+  input[type=range]{width:100%;height:36px;margin:4px 0 8px}
+  .spdrow{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+  .spdrow b{font-size:20px;color:#5fe08f}
+  #warn{border:1px solid #ffcf5a}
+  #warnList{white-space:pre-wrap;font-size:14px;color:#ffcf5a;margin:6px 0}
 </style>
 </head>
 <body>
@@ -50,6 +55,13 @@
     <button id="btnClear" class="sub">텍스트 지우기</button>
   </div>
 
+  <div class="card" id="warn" style="display:none">
+    <b class="warn">입력할 수 없는 문자가 있습니다</b>
+    <div id="warnList"></div>
+    <label>처리 방법<select id="unsupMode"><option value="skip">건너뛰기 (입력 안 함)</option><option value="q">? 로 바꾸기</option><option value="_">_ 로 바꾸기</option></select></label>
+    <small>아래 문자는 PC 키보드(영문)로 칠 수 없는 문자입니다. 그대로 두면 보드가 ? 로 치거나 건너뜁니다.</small>
+  </div>
+
   <div class="card">
     <b>설정</b> <small>(이 폰에 저장됨)</small>
     <label>글자당 대기(ms)<input id="delay" type="number" min="0" max="1000" value="15"></label>
@@ -58,7 +70,19 @@
     <label>줄 앞 공백·탭 제거<input id="strip" type="checkbox" checked></label>
     <label>한글 건너뛰기 (해제하면 한글도 입력)<input id="skip" type="checkbox" checked></label>
     <label>한/영 키<select id="hkey"><option value="1">한/영 키 (기본)</option><option value="2">오른쪽 Alt</option><option value="3">Shift+Space</option></select></label>
-    <small>한글 입력 시: PC는 영문 상태에서 시작하세요. 한글 아닌 기타 문자는 ? 로 입력됩니다.</small>
+    <label>가운뎃점(·) 바꾸기<select id="dot"><option value=",">쉼표 , (기본)</option><option value=".">마침표 .</option><option value="/">슬래시 /</option><option value=" ">공백</option></select></label>
+    <small>둥근 따옴표, 줄임표(…), 대시(–—), 화살표(→←), 전각 문자 등은 보내기 전에 비슷한 영문 기호로 자동으로 바뀝니다. 한글 입력 시: PC는 영문 상태에서 시작하세요.</small>
+  </div>
+
+  <div class="card">
+    <b>입력 속도</b> <small>(타/분, 이 폰에 저장됨)</small>
+    <div class="spdrow"><span>최소 타수</span><b><span id="kminV">800</span> 타/분</b></div>
+    <input id="kmin" type="range" min="300" max="3000" step="50" value="800">
+    <div class="spdrow"><span>최대 타수</span><b><span id="kmaxV">1500</span> 타/분</b></div>
+    <input id="kmax" type="range" min="300" max="3000" step="50" value="1500">
+    <label>최대 속도 (기존 약 3000타, 속도 조절 없음)<input id="kfast" type="checkbox"></label>
+    <small id="spdInfo">최소~최대 사이에서 사람처럼 속도가 조금씩 변합니다. 둘이 같으면 고정 속도입니다.</small>
+    <div><small id="spdCap"></small></div>
   </div>
 
   <div class="card">
@@ -91,23 +115,115 @@ function setState(t,c){var s=$('state');s.textContent=t;s.className='status '+(c
 function setConn(t,c){var s=$('conn');s.textContent=t;s.className='status '+(c||'')}
 function bar(p){$('bar').style.width=Math.max(0,Math.min(100,p))+'%'}
 
+
+// ---- Unicode -> ASCII normalization (before sending) ----
+var DOTS={'\u00B7':1,'\u318D':1,'\u2027':1,'\u30FB':1,'\u2022':1,'\u2219':1,'\uFF65':1,'\u2024':1};
+var MAP={
+ '\u2018':"'",'\u2019':"'",'\u201A':"'",'\u201B':"'",'\u2032':"'",'\u2035':"'",'\u00B4':"'",
+ '\u201C':'"','\u201D':'"','\u201E':'"','\u201F':'"','\u2033':'"','\u2036':'"',
+ '\u2026':'...','\u22EF':'...','\u2025':'..',
+ '\u2010':'-','\u2011':'-','\u2012':'-','\u2013':'-','\u2014':'-','\u2015':'-','\u2212':'-','\uFE58':'-',
+ '\u2192':'->','\u21D2':'=>','\u2794':'->','\u27A1':'->','\u2190':'<-','\u21D0':'<=','\u2194':'<->',
+ '\u00D7':'x','\u2715':'x','\u2716':'x','\u00F7':'/','\u2215':'/','\u2044':'/','\u00B1':'+/-',
+ '\u2264':'<=','\u2265':'>=','\u2260':'!=','\u2248':'~','\u223C':'~','\u301C':'~',
+ '\u00A0':' ','\u2000':' ','\u2001':' ','\u2002':' ','\u2003':' ','\u2004':' ','\u2005':' ','\u2006':' ',
+ '\u2007':' ','\u2008':' ','\u2009':' ','\u200A':' ','\u202F':' ','\u205F':' ','\u3000':' ',
+ '\u200B':'','\u200C':'','\u200D':'','\u2060':'','\uFEFF':'',
+ '\u20A9':'\\','\uFFE6':'\\','\uFFE5':'\\',
+ '\u2039':'<','\u203A':'>','\u00AB':'<<','\u00BB':'>>',
+ '\u3010':'[','\u3011':']','\u3014':'[','\u3015':']','\u300C':'[','\u300D':']','\u300E':'[','\u300F':']',
+ '\u3008':'<','\u3009':'>','\u300A':'<<','\u300B':'>>','\uFF62':'[','\uFF63':']',
+ '\u2016':'||','\u00A6':'|','\u2043':'-','\u25E6':'-'
+};
+function isHangul(c){return (c>=0xAC00&&c<=0xD7A3)||(c>=0x3131&&c<=0x318E&&c!==0x318D)||(c>=0x1100&&c<=0x11FF)||(c>=0xA960&&c<=0xA97F)||(c>=0xD7B0&&c<=0xD7FF)}
+// returns {text, changed, bad:[{ch,line,n}]}
+function normalize(t){
+  var out='', changed=0, bad={}, order=[], line=1, dot=$('dot').value;
+  for(var i=0;i<t.length;i++){
+    var ch=t[i], c=t.charCodeAt(i), r=null;
+    if(c>=0xD800&&c<=0xDBFF&&i+1<t.length){ch=t.substr(i,2);i++;c=ch.codePointAt(0)}
+    if(ch==='\n'){line++;out+=ch;continue}
+    if(c<0x80||c===9||c===10||c===13){out+=ch;continue}
+    if(DOTS[ch]) r=dot;
+    else if(MAP.hasOwnProperty(ch)) r=MAP[ch];
+    else if(c>=0xFF01&&c<=0xFF5E) r=String.fromCharCode(c-0xFEE0);
+    if(r!==null){out+=r;changed++;continue}
+    out+=ch;
+    if(!isHangul(c)){
+      if(!bad[ch]){bad[ch]={ch:ch,cp:c,lines:[],n:0};order.push(ch)}
+      bad[ch].n++; if(bad[ch].lines.indexOf(line)<0&&bad[ch].lines.length<8) bad[ch].lines.push(line);
+    }
+  }
+  return {text:out,changed:changed,bad:order.map(function(k){return bad[k]})};
+}
+function applyUnsup(t,bad){
+  if(!bad.length) return t;
+  var m=$('unsupMode').value, rep=(m==='skip')?'':(m==='q'?'?':m);
+  for(var i=0;i<bad.length;i++) t=t.split(bad[i].ch).join(rep);
+  return t;
+}
+function showWarn(bad){
+  var w=$('warn');
+  if(!bad.length){w.style.display='none';return}
+  w.style.display='';
+  $('warnList').textContent=bad.map(function(b){
+    var hex=b.cp.toString(16).toUpperCase(); while(hex.length<4) hex='0'+hex;
+    return "'"+b.ch+"' (U+"+hex+") "+b.n+"번 · "+b.lines.join(', ')+"줄"+(b.n>b.lines.length?' …':'');
+  }).join('\n');
+}
+function prepared(){
+  var n=normalize($('txt').value);
+  showWarn(n.bad);
+  return applyUnsup(n.text,n.bad);
+}
 var crcT=(function(){var t=[],c,n,k;for(n=0;n<256;n++){c=n;for(k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0}return t})();
 function crc32(b){var c=0xFFFFFFFF;for(var i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return((c^0xFFFFFFFF)>>>0)}
 
 function loadSet(){try{var s=JSON.parse(localStorage.getItem('geekSet')||'{}');
  if(s.d!=null)$('delay').value=s.d; if(s.l!=null)$('ldelay').value=s.l; if(s.s!=null)$('sdelay').value=s.s;
- if(s.st!=null)$('strip').checked=!!s.st; if(s.sk!=null)$('skip').checked=!!s.sk; if(s.hk!=null)$('hkey').value=String(s.hk);}catch(e){}}
-function saveSet(){try{localStorage.setItem('geekSet',JSON.stringify({d:+$('delay').value,l:+$('ldelay').value,s:+$('sdelay').value,st:$('strip').checked?1:0,sk:$('skip').checked?1:0,hk:+$('hkey').value}))}catch(e){}}
-['delay','ldelay','sdelay','strip','skip','hkey'].forEach(function(i){$(i).addEventListener('change',function(){saveSet();info()})});
+ if(s.st!=null)$('strip').checked=!!s.st; if(s.sk!=null)$('skip').checked=!!s.sk; if(s.hk!=null)$('hkey').value=String(s.hk);
+ if(s.dot!=null)$('dot').value=s.dot; if(s.um!=null)$('unsupMode').value=s.um;
+ if(s.kmin!=null)$('kmin').value=s.kmin; if(s.kmax!=null)$('kmax').value=s.kmax; if(s.kf!=null)$('kfast').checked=!!s.kf;
+ spdShow();}catch(e){}}
+function saveSet(){try{localStorage.setItem('geekSet',JSON.stringify({d:+$('delay').value,l:+$('ldelay').value,s:+$('sdelay').value,st:$('strip').checked?1:0,sk:$('skip').checked?1:0,hk:+$('hkey').value,dot:$('dot').value,um:$('unsupMode').value,kmin:+$('kmin').value,kmax:+$('kmax').value,kf:$('kfast').checked?1:0}))}catch(e){}}
+['delay','ldelay','sdelay','strip','skip','hkey','dot','unsupMode','kfast'].forEach(function(i){$(i).addEventListener('change',function(){saveSet();info()})});
+
+var spdOK=null; // null unknown, true firmware supports speed, false old firmware
+function spdFix(which){
+  var a=+$('kmin').value, b=+$('kmax').value;
+  if(a>b){ if(which==='kmin') $('kmax').value=a; else $('kmin').value=b; }
+}
+function spdShow(){
+  var a=+$('kmin').value, b=+$('kmax').value, f=$('kfast').checked;
+  $('kminV').textContent=a; $('kmaxV').textContent=b;
+  $('kmin').disabled=f; $('kmax').disabled=f;
+  $('spdInfo').textContent=f?'최대 속도: 기존과 같은 약 3000타/분으로 칩니다.':(a===b?('고정 속도 '+a+' 타/분'):'최소~최대 사이에서 사람처럼 속도가 조금씩 변합니다. 둘이 같으면 고정 속도입니다.');
+}
+function spdCmd(){return $('kfast').checked?'kpm_min=0,kpm_max=0':('kpm_min='+(+$('kmin').value)+',kpm_max='+(+$('kmax').value))}
+['kmin','kmax'].forEach(function(i){
+  $(i).addEventListener('input',function(){spdFix(i);spdShow();info()});
+  $(i).addEventListener('change',function(){spdFix(i);spdShow();saveSet();liveSpeed()});
+});
+$('kfast').addEventListener('change',function(){spdShow();liveSpeed()});
+async function liveSpeed(){
+  if(!sending||!spdOK||!dev||!dev.gatt.connected) return;
+  try{await write(PFX+'SPD '+($('kfast').checked?'0,0':((+$('kmin').value)+','+(+$('kmax').value))));log('속도 변경 전송')}catch(e){log('속도 변경 실패 '+e)}
+}
+function spdCap(){
+  var e=$('spdCap');
+  if(!dev||!dev.gatt||!dev.gatt.connected){e.textContent='';return}
+  e.textContent=(spdOK===false)?'연결된 보드는 속도 조절을 지원하지 않는 이전 펌웨어입니다. 속도 설정은 무시되고 기존 속도로 칩니다.':(spdOK?'보드가 속도 조절을 지원합니다. 입력 중에도 바꾸면 바로 적용됩니다.':'');
+}
 
 function info(){
-  var t=$('txt').value, b=enc.encode(t), na=0;
+  var t=prepared(), b=enc.encode(t), na=0;
   for(var i=0;i<b.length;i++) if(b[i]>=0x80) na++;
   var lines=t.split('\n').length, chars=b.length-na;
-  var ms=chars*(+$('delay').value+6)+lines*(+$('ldelay').value);
+  var perKey=(spdOK!==false&&!$('kfast').checked)?60000/Math.max(1,(+$('kmin').value+$('kmax').value)/2):(+$('delay').value+6);
+  var ms=chars*perKey+lines*(+$('ldelay').value);
   var sec=Math.round(ms/1000);
   var s=b.length+' 바이트, '+lines+'줄';
-  if(na) s+=' · 한글 등 비ASCII '+na+'바이트('+($('skip').checked?'건너뜀':'한글 입력, 기타는 ?')+')';
+  if(na) s+=' · 한글 등 비ASCII '+na+'바이트('+($('skip').checked?'건너뜀':'한글 입력')+')';
   if(cap) s+=' · 보드 용량 '+cap+'바이트';
   $('info').textContent=s;
   $('eta').textContent='예상 입력 시간: 약 '+(sec>=60?Math.floor(sec/60)+'분 '+(sec%60)+'초':sec+'초');
@@ -128,7 +244,7 @@ async function write(str){
 }
 function onNotify(ev){
   var s=dec.decode(ev.target.value).trim(), p=s.split(','), k=p[0];
-  if(k==='I'){cap=+p[2]||0; if(!sending){setState('대기 (보드 버퍼 '+(+p[1])+'/'+cap+')','ok')} info()}
+  if(k==='I'){cap=+p[2]||0; spdOK=(p[3]==='SPD1'); spdCap(); if(!sending){setState('대기 (보드 버퍼 '+(+p[1])+'/'+cap+')','ok')} info()}
   else if(k==='R'){}
   else if(k==='W'){setState('시작까지 '+p[1]+'초 — PC 입력창을 클릭하세요','warn');bar(0)}
   else if(k==='T'){var pos=+p[1],tot=+p[2];typingTotal=tot;setState('입력 중 '+pos+' / '+tot,'warn');bar(tot?pos*100/tot:0)}
@@ -145,7 +261,7 @@ $('btnConnect').onclick=async function(){
   try{
     setConn('연결 중…','warn');
     dev=await navigator.bluetooth.requestDevice({filters:[{services:[NUS]},{namePrefix:'BT Keyboard'}],optionalServices:[NUS]});
-    dev.addEventListener('gattserverdisconnected',function(){setConn('연결 끊김','warn');$('btnDisc').disabled=true;$('btnStop').disabled=true;$('btnSend').disabled=true;releaseWake();log('연결 끊김')});
+    dev.addEventListener('gattserverdisconnected',function(){spdOK=null;spdCap();setConn('연결 끊김','warn');$('btnDisc').disabled=true;$('btnStop').disabled=true;$('btnSend').disabled=true;releaseWake();log('연결 끊김')});
     var srv=await dev.gatt.connect(), svc=await srv.getPrimaryService(NUS);
     rx=await svc.getCharacteristic(RXU); tx=await svc.getCharacteristic(TXU);
     tx.addEventListener('characteristicvaluechanged',onNotify);
@@ -158,7 +274,7 @@ $('btnConnect').onclick=async function(){
 $('btnDisc').onclick=function(){if(dev&&dev.gatt.connected)dev.gatt.disconnect()};
 
 $('btnSend').onclick=async function(){
-  var b=enc.encode($('txt').value.replace(/[\u2018\u2019\u201A\u201B\u2032]/g,"'").replace(/[\u201C\u201D\u201E\u201F\u2033]/g,'"'));
+  var b=enc.encode(prepared());
   if(!b.length||!dev||!dev.gatt.connected||sending)return;
   if(cap&&b.length>cap){setState('텍스트가 보드 용량('+cap+'바이트)보다 큽니다. 나눠서 보내세요','err');return}
   sending=true;$('btnSend').disabled=true;$('btnStop').disabled=false;bar(0);
@@ -166,7 +282,7 @@ $('btnSend').onclick=async function(){
   try{
     saveSet();
     await write(PFX+'CLEAR');
-    await write(PFX+'SET delay_ms='+(+$('delay').value)+',line_delay_ms='+(+$('ldelay').value)+',start_delay_ms='+(+$('sdelay').value)+',strip_indent='+($('strip').checked?1:0)+',skip_non_ascii='+($('skip').checked?1:0)+',hangul_key='+(+$('hkey').value));
+    await write(PFX+'SET delay_ms='+(+$('delay').value)+',line_delay_ms='+(+$('ldelay').value)+',start_delay_ms='+(+$('sdelay').value)+',strip_indent='+($('strip').checked?1:0)+',skip_non_ascii='+($('skip').checked?1:0)+',hangul_key='+(+$('hkey').value)+','+spdCmd());
     for(var i=0;i<b.length;i+=CH){
       if(!dev.gatt.connected) throw new Error('연결이 끊겼습니다');
       await write(b.slice(i,i+CH));
