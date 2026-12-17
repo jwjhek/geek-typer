@@ -219,7 +219,7 @@ function info(){
   var t=prepared(), b=enc.encode(t), na=0;
   for(var i=0;i<b.length;i++) if(b[i]>=0x80) na++;
   var lines=t.split('\n').length, chars=b.length-na;
-  var perKey=(spdOK!==false&&!$('kfast').checked)?60000/Math.max(1,(+$('kmin').value+$('kmax').value)/2):(+$('delay').value+6);
+  var perKey=(spdOK!==false&&!$('kfast').checked)?60000/Math.max(1,(+$('kmin').value + +$('kmax').value)/2):(+$('delay').value+6);
   var ms=chars*perKey+lines*(+$('ldelay').value);
   var sec=Math.round(ms/1000);
   var s=b.length+' 바이트, '+lines+'줄';
